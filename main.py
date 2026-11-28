@@ -1,8 +1,8 @@
 """LangBot 版 VoiceHub 插件主程序。
 
 职责：
-- 读取插件配置并构造各服务对象（点歌客户端、推送、拉取、入站 HTTP 服务）；
-- 承载 VoiceHub 的入站推送端口（LangBot 不提供 Webhook，推送方向由本插件监听）；
+- 读取插件配置并构造各服务对象（点歌客户端、推送、拉取）；
+- 运行拉取循环：LangBot 平台不支持入站 HTTP 推送，通知一律由插件主动取件；
 - 为各组件提供会话 → UMO 的换算与配置刷新。
 
 导入约定：插件主模块由插件运行时以顶层模块 ``main`` 导入（不含包前缀），因此这里
@@ -26,7 +26,6 @@ from lib.config import VoiceHubConfig, dropped_umo_values
 from lib.log import logger
 from lib.pull import VoiceHubPullClient
 from lib.push import PushService
-from lib.server import VoiceHubHttpServer
 from lib.song import SongService, looks_like_share_link
 from lib.targets import TargetResolver, build_umo, voicehub_adapter
 from lib.voicehub import VoiceHubClient
@@ -57,7 +56,6 @@ class VoiceHubPlugin(BasePlugin):
         self._push: Optional[PushService] = None
         self._voicehub: Optional[VoiceHubClient] = None
         self._resolver: Optional[TargetResolver] = None
-        self._server: Optional[VoiceHubHttpServer] = None
         self._pull: Optional[VoiceHubPullClient] = None
         # TargetResolver 通过该属性读取「固定使用哪个机器人」（配置项 bot）
         self.resolver_default_bot = ""
@@ -68,14 +66,14 @@ class VoiceHubPlugin(BasePlugin):
     # ------------------------------------------------------------------
 
     async def initialize(self) -> None:
-        """插件启动：读取配置并启动入站推送或拉取通道。"""
+        """插件启动：读取配置并启动拉取通道。"""
         await self.refresh_config()
         await self.start_channels()
 
     async def refresh_config(self) -> VoiceHubConfig:
         """按当前生效的配置重建服务对象。
 
-        LangBot 每次调用都会带上最新配置，后台任务（HTTP / 拉取）却拿不到调用
+        LangBot 每次调用都会带上最新配置，后台拉取任务却拿不到调用
         上下文，因此这里把最近一次配置快照到实例上，供后台任务复用。
         """
         raw = self.get_config() or {}
@@ -110,34 +108,27 @@ class VoiceHubPlugin(BasePlugin):
         return items + (str(bot or ""),)
 
     async def start_channels(self) -> None:
-        """按配置启动入站推送服务或拉取循环（二选一）。"""
-        if self._server is not None or self._pull is not None:
+        """启动拉取循环。
+
+        平台不支持入站推送，通知只能由插件主动向 VoiceHub 取件；缺少令牌或
+        轮询间隔为 0 时只记日志，不影响点歌等其余指令。
+        """
+        if self._pull is not None:
             return
 
         config = self._config
         if not config.webhook_token:
-            logger.warning("[VoiceHub] 未配置推送令牌（webhook_token），已跳过启动通知通道。")
+            logger.warning("[VoiceHub] 未配置机器人令牌（webhook_token），已跳过启动拉取通道。")
+            return
+        if config.pull_interval_seconds <= 0:
+            logger.warning("[VoiceHub] 拉取间隔为 0，通知通道未启用。")
             return
 
-        if config.pull_interval_seconds > 0:
-            self._pull = VoiceHubPullClient(
-                config, self._push, logger, self._voicehub
-            )
-            await self._pull.start()
-            return
-
-        if self._server is not None:
-            return
-        self._server = VoiceHubHttpServer(config, self._push, self._voicehub, logger)
-        try:
-            await self._server.start()
-        except Exception as exc:  # noqa: BLE001 - 端口占用等启动失败不得影响插件加载
-            logger.error(f"[VoiceHub] HTTP 服务启动失败: {exc}")
-            self._server = None
+        self._pull = VoiceHubPullClient(config, self._push, logger, self._voicehub)
+        await self._pull.start()
 
     def _cleanup_sync(self) -> None:
-        """进程退出时尽量释放监听端口（不阻塞退出流程）。"""
-        self._server = None
+        """进程退出时丢弃对后台任务的引用（任务随进程结束）。"""
         self._pull = None
 
     # ------------------------------------------------------------------
@@ -156,27 +147,23 @@ class VoiceHubPlugin(BasePlugin):
         return self._push
 
     def channel_state(self) -> str:
-        """通知通道状态：``http`` / ``pull`` / ``failed`` / ``none``。
+        """通知通道状态：``pull`` / ``failed`` / ``none``。
 
-        只反映本进程的真实状态：拉取任务没起来（缺站点地址或令牌）与端口占用
-        都会落到 ``failed``，避免 /状态 把配置意图当成运行结果。
+        只反映本进程的真实状态：缺少令牌、间隔为 0，或拉取任务因缺站点地址
+        没起来，都算 ``failed``，避免 /状态 把配置意图当成运行结果。
         """
         if self._pull is not None:
             return "pull" if getattr(self._pull, "_task", None) is not None else "failed"
-        if self._server is not None:
-            return "http"
-        return "failed" if self._config.webhook_token else "none"
+        return "none" if not self._config.webhook_token else "failed"
 
     def channel_text(self) -> str:
         """给 /状态 展示的通道文案。"""
         state = self.channel_state()
         if state == "pull":
             return f"拉取模式（每 {self._config.pull_interval_seconds} 秒向 VoiceHub 取件）"
-        if state == "http":
-            return self._config.display_endpoint
         if state == "failed":
-            return "未启用（通知通道启动失败，请检查端口、站点地址与令牌）"
-        return "未启用（缺少推送令牌）"
+            return "未启用（拉取通道未启动，请检查令牌、站点地址与拉取间隔）"
+        return "未启用（缺少机器人令牌）"
 
     @property
     def font_dir(self) -> Path:

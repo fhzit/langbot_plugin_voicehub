@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-DEFAULT_PORT = 6199
+DEFAULT_PULL_INTERVAL = 30
 DEFAULT_TIMEOUT = 15
 
 
@@ -163,11 +163,8 @@ def parse_font_urls(value: Any) -> Dict[str, List[str]]:
 class VoiceHubConfig:
     """插件运行配置。"""
 
+    # 与 VoiceHub 后台「机器人推送」里的令牌一致；拉取与回查都用它。
     webhook_token: str = ""
-    listen_host: str = "0.0.0.0"
-    listen_port: int = DEFAULT_PORT
-    public_base_url: str = ""
-    allowed_ips: List[str] = field(default_factory=list)
     message_prefix: str = ""
     include_url: bool = True
 
@@ -180,8 +177,8 @@ class VoiceHubConfig:
     request_timeout_seconds: int = DEFAULT_TIMEOUT
     voicehub_base_url: str = ""
     voicehub_token: str = ""
-    # 拉取模式的轮询间隔（秒）；0 表示不启用拉取（VoiceHub 可访问插件时用 push 即可）。
-    pull_interval_seconds: int = 0
+    # 拉取轮询间隔（秒）。平台不支持入站推送，通知只能靠拉取；0 表示关闭。
+    pull_interval_seconds: int = DEFAULT_PULL_INTERVAL
 
     # 点歌指令（仅私聊可用）
     song_enabled: bool = True
@@ -215,10 +212,6 @@ class VoiceHubConfig:
             # 宿主配置对象可能不支持 dict()，逐个键读取兜底
             for key in (
                 "webhook_token",
-                "listen_host",
-                "listen_port",
-                "public_base_url",
-                "allowed_ips",
                 "message_prefix",
                 "include_url",
 
@@ -246,10 +239,6 @@ class VoiceHubConfig:
 
         return cls(
             webhook_token=token,
-            listen_host=str(data.get("listen_host") or "0.0.0.0").strip() or "0.0.0.0",
-            listen_port=_as_int(data.get("listen_port"), DEFAULT_PORT),
-            public_base_url=str(data.get("public_base_url") or "").strip().rstrip("/"),
-            allowed_ips=_as_list(data.get("allowed_ips")),
             message_prefix=str(data.get("message_prefix") or "").strip(),
             include_url=_as_bool(data.get("include_url"), True),
 
@@ -259,7 +248,7 @@ class VoiceHubConfig:
             request_timeout_seconds=_as_int(data.get("request_timeout_seconds"), DEFAULT_TIMEOUT),
             voicehub_base_url=str(data.get("voicehub_base_url") or "").strip().rstrip("/"),
             voicehub_token=voicehub_token,
-            pull_interval_seconds=max(0, _as_int(data.get("pull_interval_seconds"), 0)),
+            pull_interval_seconds=max(0, _as_int(data.get("pull_interval_seconds"), DEFAULT_PULL_INTERVAL)),
             song_enabled=_as_bool(data.get("song_enabled"), True),
             # 上限 5：聊天里展示更多条目没有意义，也不给站点增加无谓压力
             song_result_count=min(5, max(1, _as_int(data.get("song_result_count"), 5))),
@@ -271,9 +260,3 @@ class VoiceHubConfig:
             font_urls=parse_font_urls(data.get("font_urls")),
         )
 
-    @property
-    def display_endpoint(self) -> str:
-        """对外展示的推送地址，供管理员在 VoiceHub 中填写。"""
-        if self.public_base_url:
-            return f"{self.public_base_url}/voicehub/push"
-        return f"http://{self.listen_host}:{self.listen_port}/voicehub/push"

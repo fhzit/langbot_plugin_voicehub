@@ -56,7 +56,7 @@ def test_both_import_spellings_resolve():
     assert callable(bare.parse_umo) and callable(packaged.parse_umo)
     sample = "aiocqhttp:FriendMessage:1"
     assert bare.parse_umo(sample) == packaged.parse_umo(sample)
-    assert bare.VoiceHubConfig.from_mapping({}).listen_port == packaged.VoiceHubConfig.from_mapping({}).listen_port
+    assert bare.VoiceHubConfig.from_mapping({}).pull_interval_seconds == packaged.VoiceHubConfig.from_mapping({}).pull_interval_seconds
 
 
 def test_lib_imports_without_host_sdk():

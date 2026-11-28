@@ -1,8 +1,7 @@
-"""VoiceHub 侧接口契约常量：插件与 VoiceHub 共用同一份路径定义。"""
+"""VoiceHub 侧接口契约常量：插件与 VoiceHub 共用同一份路径定义。
 
-# VoiceHub 调用插件的入站路径
-PUSH_PATH = "/voicehub/push"
-HEALTH_PATH = "/voicehub/health"
+所有调用都是插件发起的出站请求（拉取模式）：不需要 VoiceHub 访问插件。
+"""
 
 # 插件回查 VoiceHub 的路径
 BIND_PATH = "/api/bot/voicehub/bind"
@@ -10,7 +9,7 @@ BIND_LINK_PATH = "/api/bot/voicehub/bind-link"
 UNBIND_PATH = "/api/bot/voicehub/unbind"
 VERIFY_TARGETS_PATH = "/api/bot/voicehub/verify-targets"
 
-# 拉取模式：插件主动取件与回报投递结果（VoiceHub 无需访问插件）
+# 拉取：插件主动取件与回报投递结果（VoiceHub 无需访问插件）
 PULL_PATH = "/api/bot/voicehub/pull"
 ACK_PATH = "/api/bot/voicehub/ack"
 

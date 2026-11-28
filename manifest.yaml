@@ -4,7 +4,7 @@ metadata:
   author: fhzit
   name: langbot_plugin_voicehub
   repository: https://github.com/fhzit/langbot_plugin_voicehub
-  version: 0.0.1
+  version: 0.0.2
   description:
     en_US: 'Push VoiceHub song-request notifications to LangBot sessions and submit songs from chat.'
     zh_Hans: '把 VoiceHub 的点歌通知、排期与本周歌单推送到 LangBot 会话，并支持在聊天里点歌。'
@@ -17,52 +17,12 @@ spec:
   - name: webhook_token
     type: string
     label:
-      en_US: 'Push token'
-      zh_Hans: '推送令牌'
+      en_US: 'VoiceHub token'
+      zh_Hans: '机器人令牌'
     description:
-      en_US: 'Token configured in VoiceHub bot settings. Leave empty to disable the inbound push endpoint.'
-      zh_Hans: '与 VoiceHub 后台「机器人推送」里的令牌完全一致；留空则不启动入站推送接口。'
+      en_US: 'Token configured in VoiceHub bot settings; the pull loop and API lookups use it.'
+      zh_Hans: '与 VoiceHub 后台「机器人推送」里的令牌完全一致；拉取通知与回查接口都用它。'
     required: true
-    default: ''
-  - name: listen_host
-    type: string
-    label:
-      en_US: 'Listen host'
-      zh_Hans: '监听地址'
-    description:
-      en_US: 'Default 0.0.0.0; use 127.0.0.1 to accept only local requests.'
-      zh_Hans: '默认 0.0.0.0；只允许本机访问时填 127.0.0.1。'
-    required: false
-    default: '0.0.0.0'
-  - name: listen_port
-    type: integer
-    label:
-      en_US: 'Listen port'
-      zh_Hans: '监听端口'
-    description:
-      en_US: 'VoiceHub must be able to reach this port; remember to open it in the firewall.'
-      zh_Hans: 'VoiceHub 需要能访问该端口，注意在防火墙或反向代理中放行。'
-    required: false
-    default: 6199
-  - name: public_base_url
-    type: string
-    label:
-      en_US: 'Public base URL (optional)'
-      zh_Hans: '对外访问地址（可选）'
-    description:
-      en_US: 'Displayed to the administrator, e.g. https://langbot.example.com:6199.'
-      zh_Hans: '展示给管理员填到 VoiceHub 的地址，例如 https://langbot.example.com:6199；留空按监听地址拼接。'
-    required: false
-    default: ''
-  - name: allowed_ips
-    type: text
-    label:
-      en_US: 'Allowed source IPs (optional)'
-      zh_Hans: 'IP 白名单（可选）'
-    description:
-      en_US: 'Comma separated. Empty means no IP restriction.'
-      zh_Hans: '逗号分隔；留空表示不限制来源 IP，配置后仅允许这些 IP 调用推送接口。'
-    required: false
     default: ''
   - name: message_prefix
     type: string
@@ -117,12 +77,12 @@ spec:
     type: integer
     label:
       en_US: 'Pull interval in seconds (0 = off)'
-      zh_Hans: '拉取模式间隔（秒，0=关闭）'
+      zh_Hans: '拉取间隔（秒，0=关闭）'
     description:
-      en_US: 'Greater than 0 enables pull mode: the plugin polls VoiceHub, so VoiceHub does not need to reach this host. 15-60s recommended.'
-      zh_Hans: '大于 0 即启用拉取模式：由插件主动向 VoiceHub 取件，VoiceHub 无需访问本机（插件在内网/NAT 后时使用）。建议 15-60 秒。'
+      en_US: 'Notifications are pulled by the plugin because the platform has no inbound webhook. 15-60s recommended; 0 disables notifications.'
+      zh_Hans: '平台不支持入站推送，通知由插件主动向 VoiceHub 取件；建议 15-60 秒，填 0 表示不接收通知。'
     required: false
-    default: 0
+    default: 30
   - name: group_umos
     type: text
     label:

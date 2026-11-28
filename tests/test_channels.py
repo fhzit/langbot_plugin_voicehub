@@ -1,14 +1,13 @@
-"""主模块接线：配置快照、通道启动与 /状态 的通道文案。
+"""主模块接线：配置快照、拉取通道启动与 /状态 的通道文案。
 
-这些用例覆盖 lib 之外、只有 ``main.VoiceHubPlugin`` 才有的行为：
-配置变化时重建服务、入站推送与拉取模式二选一、端口占用时如实上报失败。
+平台不支持入站推送，通知只走拉取。这里覆盖配置变化时重建服务、拉取任务
+真正起来时才报「拉取模式」，以及缺少令牌 / 间隔为 0 / 缺站点地址时的失败口径。
 """
 
 from __future__ import annotations
 
 import asyncio
 import importlib
-import socket
 import sys
 from pathlib import Path
 
@@ -29,51 +28,47 @@ def _plugin(**config) -> main_module.VoiceHubPlugin:
     plugin = VoiceHubPlugin()
     plugin._legacy_config = {
         "voicehub_base_url": "https://vh.example.com",
-        "listen_host": "127.0.0.1",
         **config,
     }
     return plugin
 
 
 def test_missing_token_reports_none():
-    """没有推送令牌时不启动通道，/状态 明确提示缺少令牌。"""
+    """没有令牌时不启动拉取，/状态 明确提示缺少令牌。"""
 
     async def run() -> None:
-        plugin = _plugin()
+        plugin = _plugin(pull_interval_seconds=30)
         await plugin.refresh_config()
         await plugin.start_channels()
+        assert plugin._pull is None
         assert plugin.channel_state() == "none"
-        assert plugin.channel_text() == "未启用（缺少推送令牌）"
-        assert plugin._server is None and plugin._pull is None
+        assert plugin.channel_text() == "未启用（缺少机器人令牌）"
 
     asyncio.run(run())
 
 
-def test_http_channel_starts_and_reports_endpoint():
-    """有令牌时启动入站服务，状态与地址取自真实监听结果。"""
+def test_zero_interval_reports_failed():
+    """拉取间隔为 0 表示关闭通知：有令牌但通道没跑起来，状态不能报成拉取。"""
 
     async def run() -> None:
-        plugin = _plugin(webhook_token="tok", listen_port=0)
+        plugin = _plugin(webhook_token="tok", pull_interval_seconds=0)
         await plugin.refresh_config()
         await plugin.start_channels()
-        try:
-            assert plugin.channel_state() == "http"
-            assert plugin.channel_text().endswith("/voicehub/push")
-        finally:
-            await plugin._server.stop()
+        assert plugin._pull is None
+        assert plugin.channel_state() == "failed"
+        assert "拉取通道未启动" in plugin.channel_text()
 
     asyncio.run(run())
 
 
-def test_pull_mode_replaces_http_channel():
-    """配置轮询间隔即走拉取模式，不再监听端口。"""
+def test_pull_channel_starts():
+    """令牌、站点地址、间隔齐备时启动轮询任务并如实上报。"""
 
     async def run() -> None:
-        plugin = _plugin(webhook_token="tok", pull_interval_seconds=30, listen_port=0)
+        plugin = _plugin(webhook_token="tok", pull_interval_seconds=30)
         await plugin.refresh_config()
         await plugin.start_channels()
         try:
-            assert plugin._server is None
             assert plugin.channel_state() == "pull"
             assert plugin.channel_text() == "拉取模式（每 30 秒向 VoiceHub 取件）"
         finally:
@@ -82,23 +77,16 @@ def test_pull_mode_replaces_http_channel():
     asyncio.run(run())
 
 
-def test_busy_port_reports_failed():
-    """端口被占用时如实报失败，而不是假装已启动。"""
+def test_missing_site_url_reports_failed():
+    """缺站点地址时拉取任务起不来，状态报失败而不是假报拉取。"""
 
     async def run() -> None:
-        holder = socket.socket()
-        holder.bind(("127.0.0.1", 0))
-        holder.listen(1)
-        port = holder.getsockname()[1]
-        try:
-            plugin = _plugin(webhook_token="tok", listen_port=port)
-            await plugin.refresh_config()
-            await plugin.start_channels()
-            assert plugin._server is None
-            assert plugin.channel_state() == "failed"
-            assert "启动失败" in plugin.channel_text()
-        finally:
-            holder.close()
+        plugin = _plugin(webhook_token="tok", voicehub_base_url="", pull_interval_seconds=30)
+        await plugin.refresh_config()
+        await plugin.start_channels()
+        assert plugin._pull is not None
+        assert plugin.channel_state() == "failed"
+        assert "拉取通道未启动" in plugin.channel_text()
 
     asyncio.run(run())
 
@@ -129,7 +117,6 @@ def test_config_change_rebuilds_services():
         plugin._legacy_config = {
             "webhook_token": "tok",
             "voicehub_base_url": "https://b.example",
-            "listen_host": "127.0.0.1",
         }
         changed = await plugin.refresh_config()
         assert changed.voicehub_base_url == "https://b.example"

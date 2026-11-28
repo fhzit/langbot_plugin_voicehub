@@ -252,4 +252,3 @@ def test_group_targets_and_platform_names_expose_local_state():
 
     assert service.group_targets() == [GROUP_UMO]
     assert service.platform_names() == ["aiocqhttp", "wecom"]
-    assert service.http_server_enabled is False  # 未配置 webhook_token

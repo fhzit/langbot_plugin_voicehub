@@ -174,9 +174,7 @@ class FakePlugin:
     def channel_text(self):
         if self.config.pull_interval_seconds > 0:
             return f"拉取模式（每 {self.config.pull_interval_seconds} 秒向 VoiceHub 取件）"
-        if not self.config.webhook_token:
-            return "未启用（缺少推送令牌）"
-        return self.config.display_endpoint
+        return "未启用（缺少机器人令牌）"
 
     @staticmethod
     def is_group(session):

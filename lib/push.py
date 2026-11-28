@@ -144,8 +144,3 @@ class PushService:
         if not cached:
             return []
         return sorted({adapter for _, adapter in cached[1]})
-
-    @property
-    def http_server_enabled(self) -> bool:
-        """入站推送是否具备启动条件（有令牌才监听端口）。"""
-        return bool(self.config.webhook_token)
