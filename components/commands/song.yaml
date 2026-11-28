@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Command
+metadata:
+  name: 点歌
+  label:
+    en_US: Request a song
+    zh_Hans: 点歌
+  description:
+    en_US: 'Search songs on VoiceHub, e.g. /点歌 告白气球 -QQ音乐. Private chat only.'
+    zh_Hans: '在 VoiceHub 搜索歌曲，如 /点歌 告白气球 -QQ音乐；仅机器人私聊可用。'
+spec:
+execution:
+  python:
+    path: song.py
+    attr: Song

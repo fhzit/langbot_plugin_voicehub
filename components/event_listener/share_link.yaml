@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: EventListener
+metadata:
+  name: share_link
+  label:
+    en_US: VoiceHub share link resolver
+    zh_Hans: VoiceHub 分享链接解析
+  description:
+    en_US: 'Resolve a bare music share link in private chat into a song candidate and consume the message.'
+    zh_Hans: '私聊里裸发网易云音乐/QQ音乐/哔哩哔哩分享链接时自动解析成点歌候选，并拦截本条消息。'
+spec:
+execution:
+  python:
+    path: share_link.py
+    attr: ShareLink

@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Command
+metadata:
+  name: 自检
+  label:
+    en_US: Self test
+    zh_Hans: 自检
+  description:
+    en_US: 'Send a test push to the current chat to verify the notification path.'
+    zh_Hans: '向当前会话发送一条测试推送，验证通知链路是否打通。'
+spec:
+execution:
+  python:
+    path: selftest.py
+    attr: SelfTest

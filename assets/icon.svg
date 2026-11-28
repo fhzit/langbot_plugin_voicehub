@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="VoiceHub">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#8B5CF6"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <path d="M52 92V44l32-8v40" fill="none" stroke="#FFFFFF" stroke-width="7"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="44" cy="92" r="10" fill="#FFFFFF"/>
+  <circle cx="76" cy="84" r="10" fill="#FFFFFF"/>
+  <path d="M24 40c-6 6-6 42 0 48" fill="none" stroke="#FFFFFF" stroke-width="5"
+        stroke-linecap="round" opacity="0.55"/>
+  <path d="M104 40c6 6 6 42 0 48" fill="none" stroke="#FFFFFF" stroke-width="5"
+        stroke-linecap="round" opacity="0.55"/>
+</svg>
