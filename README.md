@@ -81,6 +81,10 @@ VoiceHub 后台「机器人通知」里把推送方向选 **pull**（插件主�
 
 点歌仅在机器人私聊可用，群里会回复「为避免刷屏，请在机器人私聊中点歌。」。
 
+> **指令没反应、被当成普通聊天交给 LLM？** 指令前缀由 LangBot 全局配置
+> `command.prefix` 决定，插件只注册指令名，不处理前缀。把实际使用的 `/`（或 `!`）
+> 加入该列表并重启 LangBot 即可；例如 `prefix: ['!', '！', '/', '／']`。
+
 ## 与 AstrBot 版的差异
 
 - **会话标识**：沿用 VoiceHub 的三段式 UMO `adapter:MessageType:id`，`adapter` 用
