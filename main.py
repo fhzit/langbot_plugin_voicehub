@@ -27,7 +27,12 @@ from lib.log import logger
 from lib.pull import VoiceHubPullClient
 from lib.push import PushService
 from lib.song import SongService, looks_like_share_link
-from lib.targets import TargetResolver, build_umo, voicehub_adapter
+from lib.targets import (
+    SUPPORTED_ADAPTER_HINT,
+    TargetResolver,
+    build_umo,
+    voicehub_adapter,
+)
 from lib.voicehub import VoiceHubClient
 
 # 字体缓存目录：容器内 LangBot 的持久目录为 /app/data，源码部署为 <repo>/data。
@@ -243,10 +248,13 @@ class VoiceHubPlugin(BasePlugin):
             return None, "无法识别当前机器人适配器，请确认机器人在 LangBot 中已启用。"
         umo = build_umo(adapter, getattr(session, "launcher_type", None), getattr(session, "launcher_id", ""))
         if umo is None:
-            return None, (
-                f"VoiceHub 暂不支持该平台适配器（{adapter}）。"
-                "可用：aiocqhttp、qqofficial、wecom、dingtalk、lark。"
-            )
+            if voicehub_adapter(adapter) is None:
+                return None, (
+                    f"VoiceHub 暂不支持该平台适配器（{adapter}）。"
+                    f"可用：{SUPPORTED_ADAPTER_HINT}。"
+                )
+            # 适配器认得出，但会话类型不是私聊/群聊（如频道、临时会话）
+            return None, f"该会话类型不受支持（{adapter}），请在私聊或群聊中使用。"
         return umo, ""
 
     @staticmethod

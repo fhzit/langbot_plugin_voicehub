@@ -4,7 +4,7 @@ metadata:
   author: fhzit
   name: langbot_plugin_voicehub
   repository: https://github.com/fhzit/langbot_plugin_voicehub
-  version: 0.0.3
+  version: 0.0.4
   description:
     en_US: 'Push VoiceHub song-request notifications to LangBot sessions and submit songs from chat.'
     zh_Hans: '把 VoiceHub 的点歌通知、排期与本周歌单推送到 LangBot 会话，并支持在聊天里点歌。'

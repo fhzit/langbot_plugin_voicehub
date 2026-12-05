@@ -3,6 +3,10 @@
 新仓库最大的语义变化在这里：VoiceHub 只发 ``adapter:MessageType:session_id``，
 LangBot 侧发消息需要 ``(bot_uuid, target_type, target_id)``。这一层错了，
 推送就会静默丢失，因此把映射表、UMO 往返与解析回退都钉住。
+
+LangBot 4.12 把内置适配器改名为 ``onebot-v11`` / ``qqofficial-omni`` /
+``wecom-omni`` / ``dingtalk-omni`` / ``lark-omni``，旧名仍可能出现在既有部署里，
+所以两代写法都必须在映射表内。
 """
 
 from __future__ import annotations
@@ -17,6 +21,8 @@ from langbot_plugin_voicehub.lib.targets import (
     VOICEHUB_TO_LANGBOT_ADAPTER,
     TargetResolver,
     build_umo,
+    langbot_adapters_for,
+    platform_family,
     split_umo,
     voicehub_adapter,
 )
@@ -37,6 +43,13 @@ class LauncherTypes(enum.Enum):
 @pytest.mark.parametrize(
     "adapter,expected",
     [
+        # LangBot 4.12 起的 -omni / onebot-v11 新名
+        ("onebot-v11", "aiocqhttp"),
+        ("qqofficial-omni", "qq_official"),
+        ("wecom-omni", "wecom_ai_bot"),
+        ("dingtalk-omni", "dingtalk"),
+        ("lark-omni", "lark"),
+        # 旧名（既有部署与更早的 LangBot）
         ("aiocqhttp", "aiocqhttp"),
         ("qqofficial", "qq_official"),
         ("qq_official", "qq_official"),
@@ -48,10 +61,33 @@ class LauncherTypes(enum.Enum):
         # 大小写与首尾空格来自宿主配置，应被规整后识别
         ("  AIOCQHTTP ", "aiocqhttp"),
         ("QQOfficial", "qq_official"),
+        ("  QQFficial-OMNI  ".replace("QFficial", "QOfficial"), "qq_official"),
     ],
 )
 def test_voicehub_adapter_maps_langbot_names(adapter, expected):
     assert voicehub_adapter(adapter) == expected
+
+
+@pytest.mark.parametrize(
+    "adapter,expected",
+    [
+        ("onebot-v11", "qq"),
+        ("aiocqhttp-omni", "qq"),
+        ("qqofficial-omni", "qq"),
+        ("qq_official", "qq"),
+        ("qq_official_webhook", "qq"),
+        ("wecom-omni", "qq".replace("qq", "wecom")),
+        ("wecom_ai_bot", "wecom"),
+        ("dingtalk-omni", "dingtalk"),
+        ("lark-omni", "lark"),
+        ("telegram", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_platform_family_groups_both_generations(adapter, expected):
+    """同一平台的不同代适配器名必须归到同一档，否则按 UMO 找机器人会漏配。"""
+    assert platform_family(adapter) == expected
 
 
 @pytest.mark.parametrize("adapter", ["slack", "", "  ", "astrbot", None, 123, ["aiocqhttp"]])
@@ -71,6 +107,9 @@ def test_adapter_tables_are_consistent():
     # qqofficial 适配器，因此两者都回落到它（映射在此处有意合并）。
     assert VOICEHUB_TO_LANGBOT_ADAPTER["qq_official_webhook"] == "qqofficial"
     assert VOICEHUB_TO_LANGBOT_ADAPTER["qq_official"] == "qqofficial"
+    # 4.12 的新名也要能转回站点认识的名字
+    for new_name in ("onebot-v11", "qqofficial-omni", "wecom-omni", "dingtalk-omni", "lark-omni"):
+        assert voicehub_adapter(new_name) is not None, new_name
 
 
 # ----------------------------------------------------------------------
@@ -83,6 +122,9 @@ def test_adapter_tables_are_consistent():
     [
         ("aiocqhttp", "person", "123456", "aiocqhttp:FriendMessage:123456"),
         ("aiocqhttp", "group", "987654", "aiocqhttp:GroupMessage:987654"),
+        # LangBot 4.12 的 OneBot 新名要落到站点的 aiocqhttp
+        ("onebot-v11", "group", "987654", "aiocqhttp:GroupMessage:987654"),
+        ("qqofficial-omni", LauncherTypes.GROUP, "openid", "qq_official:GroupMessage:openid"),
         ("qqofficial", LauncherTypes.GROUP, "openid", "qq_official:GroupMessage:openid"),
         ("wecom", LauncherTypes.PERSON, "user", "wecom_ai_bot:FriendMessage:user"),
         ("lark", " group ", " oc_123 ", "lark:GroupMessage:oc_123"),
@@ -109,28 +151,50 @@ def test_build_umo_returns_none_for_invalid_input(adapter, launcher, launcher_id
 
 
 @pytest.mark.parametrize(
-    "adapter,launcher_id,resolved_adapter",
+    "adapter,launcher_id,site_name",
     [
         ("aiocqhttp", "123456", "aiocqhttp"),
-        ("qqofficial", "openid", "qqofficial"),
-        # 站点的 webhook 变体在 LangBot 侧仍是 qqofficial 适配器
-        ("qq_official_webhook", "openid", "qqofficial"),
-        ("wecom", "conversation", "wecom"),
-        ("dingtalk", "cid", "dingtalk"),
-        ("lark", "oc_123", "lark"),
+        # LangBot 4.12 的 OneBot 新名要还原成站点的 aiocqhttp，而不是 onebot-v11
+        ("onebot-v11", "123456", "aiocqhttp"),
+        ("qqofficial", "openid", "qq_official"),
+        ("qqofficial-omni", "openid", "qq_official"),
+        ("qq_official_webhook", "openid", "qq_official_webhook"),
+        ("wecom-omni", "conversation", "wecom_ai_bot"),
+        ("wecom", "conversation", "wecom_ai_bot"),
+        ("dingtalk-omni", "cid", "dingtalk"),
+        ("lark-omni", "oc_123", "lark"),
     ],
 )
-def test_umo_round_trip(adapter, launcher_id, resolved_adapter):
-    """build_umo 出来的串必须能被 split_umo 还原成同一会话。"""
+def test_umo_round_trip(adapter, launcher_id, site_name):
+    """build_umo 出来的串必须能被 split_umo 还原成同一会话的站点规范名。"""
     umo = build_umo(adapter, "group", launcher_id)
     assert umo is not None
     assert umo.startswith(LANGBOT_TO_VOICEHUB_ADAPTER[adapter] + ":")
-    assert split_umo(umo) == (resolved_adapter, "group", launcher_id)
+    assert split_umo(umo) == (site_name, "group", launcher_id)
 
 
-def test_split_umo_normalises_voicehub_adapter_to_langbot_name():
-    assert split_umo("wecom_ai_bot:GroupMessage:conv") == ("wecom", "group", "conv")
-    assert split_umo("qq_official_webhook:FriendMessage:openid") == ("qqofficial", "person", "openid")
+def test_split_umo_returns_site_canonical_adapter():
+    """第一段是 VoiceHub 的规范名，换成 LangBot 写法由 langbot_adapters_for 负责。"""
+    assert split_umo("wecom_ai_bot:GroupMessage:conv") == ("wecom_ai_bot", "group", "conv")
+    assert split_umo("qq_official_webhook:FriendMessage:openid") == (
+        "qq_official_webhook", "person", "openid"
+    )
+    assert split_umo("aiocqhttp:GroupMessage:42") == ("aiocqhttp", "group", "42")
+
+
+@pytest.mark.parametrize(
+    "site_name,expected_subset",
+    [
+        ("aiocqhttp", {"onebot-v11", "aiocqhttp", "aiocqhttp-omni"}),
+        ("qq_official", {"qqofficial-omni", "qqofficial"}),
+        ("wecom_ai_bot", {"wecom-omni", "wecom"}),
+        ("dingtalk", {"dingtalk-omni", "dingtalk"}),
+        ("lark", {"lark-omni", "lark"}),
+    ],
+)
+def test_langbot_adapters_for_covers_both_generations(site_name, expected_subset):
+    assert expected_subset <= langbot_adapters_for(site_name)
+    assert langbot_adapters_for("unknown") == frozenset()
 
 
 @pytest.mark.parametrize(
@@ -202,6 +266,26 @@ def test_resolver_picks_bot_whose_adapter_matches():
     )
     assert resolve(plugin, "wecom_ai_bot:GroupMessage:conv") == ("bot-wecom", "group", "conv")
     assert resolve(plugin, "aiocqhttp:FriendMessage:42") == ("bot-qq", "person", "42")
+
+
+def test_resolver_matches_langbot_412_omni_adapter_names():
+    """LangBot 4.12 报告的适配器是 onebot-v11 / qqofficial-omni，UMO 里是站点名。"""
+    plugin = FakePlugin(
+        {
+            "bot-qq-official": {"adapter": "qqofficial-omni", "enable": True},
+            "bot-onebot": {"adapter": "onebot-v11", "enable": True},
+            "bot-lark": {"adapter": "lark-omni", "enable": True},
+        }
+    )
+    assert resolve(plugin, "qq_official:GroupMessage:openid") == (
+        "bot-qq-official", "group", "openid"
+    )
+    assert resolve(plugin, "aiocqhttp:FriendMessage:12345") == (
+        "bot-onebot", "person", "12345"
+    )
+    assert resolve(plugin, "lark:GroupMessage:oc_1") == ("bot-lark", "group", "oc_1")
+    # 站点不支持的平台仍然解不出来（不会退到随意一个机器人）
+    assert resolve(plugin, "wecom_ai_bot:GroupMessage:conv") is None
 
 
 def test_resolver_falls_back_to_the_only_bot():

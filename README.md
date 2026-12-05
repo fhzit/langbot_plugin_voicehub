@@ -20,7 +20,15 @@ LangBot 移植版，功能与文案保持一致，差异只在「怎么发消息
 
 - LangBot 4.x（插件运行时需可用）
 - Python 3.10+
-- 机器人适配器需是 VoiceHub 支持的平台：`aiocqhttp`、`qqofficial`、`wecom`、`dingtalk`、`lark`
+- 机器人适配器需是 VoiceHub 支持的平台（LangBot 4.12 的新名与旧名都认）：
+
+| 平台 | LangBot 4.12+ | 旧版 LangBot | 插件写入 VoiceHub 的名字 |
+| --- | --- | --- | --- |
+| OneBot v11 | `onebot-v11` | `aiocqhttp` | `aiocqhttp` |
+| QQ 官方 API | `qqofficial-omni` | `qqofficial` | `qq_official` |
+| 企业微信 | `wecom-omni` | `wecom` | `wecom_ai_bot` |
+| 钉钉 | `dingtalk-omni` | `dingtalk` | `dingtalk` |
+| 飞书 | `lark-omni` | `lark` | `lark` |
 
 ## 安装
 
@@ -124,6 +132,10 @@ location /voicehub/ {
 - **会话标识**：沿用 VoiceHub 的三段式 UMO `adapter:MessageType:id`，`adapter` 用
   LangBot 适配器映射后的 VoiceHub 名字（`aiocqhttp` / `qq_official` / `wecom_ai_bot` /
   `dingtalk` / `lark`），因此 VoiceHub 服务端无需改动。
+  LangBot 4.12 把内置适配器改名为 `onebot-v11` / `qqofficial-omni` / `wecom-omni` /
+  `dingtalk-omni` / `lark-omni`，插件按别名表两代都认，写入站点时仍是上表的规范名；
+  解析推送目标时先精确匹配适配器，再退回平台档位，因此同机的 OneBot 与 QQ 官方机器人
+  不会被互相顶替。
 - **发送路径**：走 `BasePlugin.send_message(bot_uuid, target_type, target_id, chain)`；
   通知目标由 UMO 还原，按适配器匹配机器人，配置了 `bot` 时优先使用它。
 - **通知通道**：不用自己监听端口——入站走 LangBot 提供的 Webhook 组件

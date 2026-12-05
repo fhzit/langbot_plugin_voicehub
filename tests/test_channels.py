@@ -124,3 +124,68 @@ def test_config_change_rebuilds_services():
         assert plugin._song is not song_before
 
     asyncio.run(run())
+
+
+# ----------------------------------------------------------------------
+# session_umo：LangBot 4.12 的适配器改名
+# ----------------------------------------------------------------------
+
+
+class _Session:
+    def __init__(self, launcher_type, launcher_id, bot_uuid="bot-1"):
+        self.launcher_type = launcher_type
+        self.launcher_id = launcher_id
+        self.bot_uuid = bot_uuid
+
+
+def _plugin_with_adapter(adapter: str):
+    """插件实例 + 固定的适配器名（跳过向宿主回查机器人信息）。"""
+
+    async def session_adapter(session):  # noqa: ANN001 - 与真实签名一致
+        return adapter
+
+    plugin = _plugin(webhook_token="tok", pull_interval_seconds=0)
+    plugin.session_adapter = session_adapter  # type: ignore[method-assign]
+    return plugin
+
+
+def test_session_umo_accepts_langbot_412_omni_names():
+    """4.12 上报 qqofficial-omni / onebot-v11 时必须能换算成站点 UMO。"""
+
+    async def run() -> None:
+        cases = [
+            ("qqofficial-omni", "group", "openid-1", "qq_official:GroupMessage:openid-1"),
+            ("onebot-v11", "group", "123456", "aiocqhttp:GroupMessage:123456"),
+            ("wecom-omni", "person", "user-1", "wecom_ai_bot:FriendMessage:user-1"),
+            ("dingtalk-omni", "group", "cid-1", "dingtalk:GroupMessage:cid-1"),
+            ("lark-omni", "group", "oc_1", "lark:GroupMessage:oc_1"),
+            # 旧版名字仍然可用
+            ("qqofficial", "person", "openid-2", "qq_official:FriendMessage:openid-2"),
+            ("aiocqhttp", "group", "42", "aiocqhttp:GroupMessage:42"),
+        ]
+        for adapter, launcher_type, launcher_id, expected in cases:
+            plugin = _plugin_with_adapter(adapter)
+            umo, error = await plugin.session_umo(_Session(launcher_type, launcher_id))
+            assert error == "", f"{adapter} 不应报错：{error}"
+            assert umo == expected, f"{adapter} -> {umo!r}，期望 {expected!r}"
+
+    asyncio.run(run())
+
+
+def test_session_umo_reports_unsupported_and_unsupported_message_type_differently():
+    """不支持的适配器与「适配器支持但会话类型不支持」要给不同提示。"""
+
+    async def run() -> None:
+        plugin = _plugin_with_adapter("telegram")
+        umo, error = await plugin.session_umo(_Session("group", "room"))
+        assert umo is None
+        assert "暂不支持该平台适配器（telegram）" in error
+        # 提示里必须列出 4.12 的真实适配器名，避免管理员照着旧名去核对
+        assert "qqofficial-omni" in error and "onebot-v11" in error
+
+        plugin = _plugin_with_adapter("qqofficial-omni")
+        umo, error = await plugin.session_umo(_Session("channel", "room"))
+        assert umo is None
+        assert "会话类型不受支持" in error
+
+    asyncio.run(run())
