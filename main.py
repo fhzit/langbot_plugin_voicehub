@@ -121,7 +121,10 @@ class VoiceHubPlugin(BasePlugin):
             logger.warning("[VoiceHub] 未配置机器人令牌（webhook_token），已跳过启动拉取通道。")
             return
         if config.pull_interval_seconds <= 0:
-            logger.warning("[VoiceHub] 拉取间隔为 0，通知通道未启用。")
+            logger.info(
+                "[VoiceHub] 拉取间隔为 0，仅使用 Webhook 直推通道"
+                "（请在 VoiceHub 后台把推送方向设为 push 并填写 Webhook 地址）。"
+            )
             return
 
         self._pull = VoiceHubPullClient(config, self._push, logger, self._voicehub)
@@ -146,24 +149,66 @@ class VoiceHubPlugin(BasePlugin):
         """推送服务（供组件做自检）。"""
         return self._push
 
-    def channel_state(self) -> str:
-        """通知通道状态：``pull`` / ``failed`` / ``none``。
+    @property
+    def webhook_ready(self) -> bool:
+        """Webhook 直推是否可用。
 
-        只反映本进程的真实状态：缺少令牌、间隔为 0，或拉取任务因缺站点地址
-        没起来，都算 ``failed``，避免 /状态 把配置意图当成运行结果。
+        地址由 LangBot 承载（安装即生效），但投递前要用站点地址回查目标授权，
+        因此令牌与站点地址齐全才算可用；缺站点地址时直推会被 fail closed 拒绝。
         """
-        if self._pull is not None:
-            return "pull" if getattr(self._pull, "_task", None) is not None else "failed"
-        return "none" if not self._config.webhook_token else "failed"
+        return bool(self._config.webhook_token and self._config.voicehub_base_url)
+
+    @property
+    def pull_running(self) -> bool:
+        """拉取任务是否真的在跑（不是配置意图）。"""
+        return self._pull is not None and getattr(self._pull, "_task", None) is not None
+
+    def channel_state(self) -> str:
+        """通知通道状态：``push`` / ``pull`` / ``failed`` / ``none``。
+
+        只反映本进程的真实状态：缺少令牌时为 ``none``；缺站点地址时直推与拉取
+        都无法回查目标授权，统一报 ``failed``，避免 /状态 把配置意图当成运行结果。
+        拉取任务在跑时报 ``pull``——Webhook 地址虽由 LangBot 常驻承载，但只有
+        VoiceHub 把推送方向设为 push 才会用到，插件无法从本进程判断这一点。
+        """
+        if not self._config.webhook_token:
+            return "none"
+        if self.pull_running:
+            return "pull"
+        if self.webhook_ready:
+            return "push"
+        return "failed"
 
     def channel_text(self) -> str:
         """给 /状态 展示的通道文案。"""
         state = self.channel_state()
+        interval = self._config.pull_interval_seconds
+        if state == "push":
+            return "推送模式（VoiceHub 直推 Webhook）"
         if state == "pull":
-            return f"拉取模式（每 {self._config.pull_interval_seconds} 秒向 VoiceHub 取件）"
+            return f"拉取模式（每 {interval} 秒向 VoiceHub 取件）"
         if state == "failed":
-            return "未启用（拉取通道未启动，请检查令牌、站点地址与拉取间隔）"
+            return "未启用（缺少站点地址，无法回查目标授权）"
         return "未启用（缺少机器人令牌）"
+
+    def webhook_path(self) -> str:
+        """返回本安装的 Webhook 相对路径，供 /状态 提示管理员填写。
+
+        LangBot 的完整地址是 ``{api.webhook_prefix}/plugins/webhooks/{安装 ID}/voicehub``；
+        插件读不到宿主的 ``webhook_prefix``，因此这里只给路径，前缀由管理员按
+        LangBot 配置补齐（或在插件页直接复制）。
+
+        Returns:
+            有安装绑定时返回完整相对路径，否则返回空串。
+        """
+        try:
+            binding = self.get_installation_binding()
+        except Exception:  # noqa: BLE001 - 取不到绑定只是少一条提示
+            return ""
+        installation_uuid = getattr(binding, "installation_uuid", "") if binding else ""
+        if not installation_uuid:
+            return ""
+        return f"/plugins/webhooks/{installation_uuid}/voicehub"
 
     @property
     def font_dir(self) -> Path:

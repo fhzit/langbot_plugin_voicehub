@@ -8,7 +8,8 @@ LangBot 移植版，功能与文案保持一致，差异只在「怎么发消息
 
 ## 功能
 
-- **通知拉取**：平台不支持入站 HTTP 推送，插件按间隔主动向 VoiceHub 取件（点歌、排期、系统通知）→ LangBot 会话；取件与回执都是出站请求，VoiceHub 无需能访问本机。支持按会话定向与群广播，并回查 VoiceHub 授权，故障时不投递。
+- **通知直达（Webhook）**：插件提供一个 LangBot Webhook 地址，VoiceHub 把点歌、排期、系统通知直接推过来，不再依赖轮询；地址免登录，因此每次请求都校验共享令牌，并在投递前回查 VoiceHub 的目标授权（私聊查绑定表、群查后台白名单），回查不通过就不发。
+- **通知拉取（兜底）**：VoiceHub 访问不到 LangBot 时，可让插件按间隔主动取件（`/api/bot/voicehub/pull` + 回执），取件与回执都是出站请求。两条通道共用同一套授权判定与推送实现。
 - **点歌**：私聊搜索候选 → 按序号投稿；支持手动投稿、音源切换、分享链接解析、点歌券、播出时段、留言。
 - **账号绑定**：私聊发指令拿一次性确认链接，点开登录 VoiceHub 后确认即绑定；也支持提交绑定码。
 - **本周歌单**：按 VoiceHub 后台显示项生成排期图片，也可直接发纯文本。
@@ -47,7 +48,7 @@ lbp run
 | `bot` | 固定用某个机器人发推送；留空按目标会话的适配器自动匹配 |
 | `voicehub_base_url` | VoiceHub 站点地址，绑定与点歌指令依赖它 |
 | `voicehub_token` | 回查 VoiceHub 的令牌，留空复用推送令牌 |
-| `pull_interval_seconds` | 拉取间隔秒数，默认 30；填 0 表示不接收通知 |
+| `pull_interval_seconds` | 拉取间隔秒数，默认 30；用 Webhook 直推时填 0 关闭轮询 |
 | `group_umos` | 本机附加群白名单（正式白名单在 VoiceHub 后台） |
 | `verify_cache_seconds` | 授权失败结果缓存秒数 |
 | `song_enabled` / `song_result_count` | 点歌开关与搜索结果条数（上限 5） |
@@ -55,8 +56,41 @@ lbp run
 | `weekly_output_mode` | `image` 出图，`text` 发纯文本 |
 | `font_dir` / `font_urls` | 出图字体目录与下载源覆盖 |
 
-VoiceHub 后台「机器人通知」里把推送方向选 **pull**（插件主动取件），令牌与 `webhook_token` 一致；
-不需要给 VoiceHub 提供任何指向本机的地址。
+## 通知通道
+
+两条通道任选其一，令牌都是同一个 `webhook_token`。
+
+**push（推荐）**：插件页里能看到本插件的 Webhook 地址，形如
+
+```
+https://<你的 LangBot 域名>/plugins/webhooks/<安装 ID>/voicehub
+```
+
+推送方向选 **push**，`pull_interval_seconds` 填 0 关闭轮询。地址免登录即可访问，
+插件用 `X-VoiceHub-Token` 校验来源；`GET .../voicehub/health` 可自查通道是否可用（同样要带令牌）。
+
+⚠️ **站点地址限制**：当前 VoiceHub 后台的「服务地址」只接受**根地址**（不允许带路径），
+并且固定把通知发到 `<服务地址>/voicehub/push`。LangBot 的 Webhook 地址带路径，因此两种接法任选：
+
+1. **反向代理（无需改站点）**：给站点填根地址，再把 `/voicehub/*` 转发到该 Webhook 地址。
+
+```nginx
+location /voicehub/ {
+    # <安装 ID> 在 LangBot 插件详情页可见
+    proxy_pass https://127.0.0.1:5300/plugins/webhooks/<安装 ID>/voicehub/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+}
+```
+
+2. **站点放行带路径的地址**：把 VoiceHub 的 `normalizeAstrbotBaseUrl`
+   （`server/utils/astrbot-notification.ts`）改成保留 pathname 后，直接把上面那串
+   Webhook 地址填进去——请求会落到 `.../voicehub/voicehub/push`，组件接受任意子路径。
+
+**pull（兜底）**：VoiceHub 访问不到 LangBot（插件在 NAT 后、站点限制出站）时，把推送方向选
+**pull**，`pull_interval_seconds` 设 15-60。此时不需要给 VoiceHub 任何指向本机的地址。
+
+> Webhook 组件需要 **LangBot 4.12.0 及以上**（插件运行时 SDK 0.7.29）；更低版本无法安装本插件（清单已声明最低版本）。
 
 ## 指令
 
@@ -66,7 +100,7 @@ VoiceHub 后台「机器人通知」里把推送方向选 **pull**（插件主�
 | --- | --- |
 | `/绑定` | 回复一次性确认链接；`/绑定 <绑定码>` 提交绑定码 |
 | `/解绑` | 解绑当前会话 |
-| `/状态` | 查看平台、会话类型、会话标识与推送端点 |
+| `/状态` | 查看平台、会话类型、会话标识、通知通道与 Webhook 路径 |
 | `/自检` | 向当前会话发一条测试推送 |
 | `/点歌 <关键词\|分享链接>` | 搜索候选，可用 `-QQ音乐` / `-B站` / `-2` 指定音源 |
 | `/选歌 <序号> [-券码] [-时段序号] [-备注 文字]` | 投稿 |
@@ -88,8 +122,9 @@ VoiceHub 后台「机器人通知」里把推送方向选 **pull**（插件主�
   `dingtalk` / `lark`），因此 VoiceHub 服务端无需改动。
 - **发送路径**：走 `BasePlugin.send_message(bot_uuid, target_type, target_id, chain)`；
   通知目标由 UMO 还原，按适配器匹配机器人，配置了 `bot` 时优先使用它。
-- **通知通道**：平台不支持入站 HTTP 推送，插件只保留拉取（轮询 `/api/bot/voicehub/pull` +
-  回执），不再监听端口。
+- **通知通道**：不用自己监听端口——入站走 LangBot 提供的 Webhook 组件
+  （`components/webhooks/voicehub.py`），出站拉取（`/api/bot/voicehub/pull` + 回执）作为兜底；
+  两条通道共用 `lib/inbound*.py` 的校验与投递实现。
 - **本周歌单**：图片以 base64 直接回给 LangBot，不需要额外暴露静态文件。
 - **指令权限**：点歌类指令只用私聊校验，管理员豁免与其他指令一致由 VoiceHub 判定。
 
@@ -100,6 +135,7 @@ manifest.yaml                插件与配置项清单
 main.py                      BasePlugin：配置快照、拉取循环、UMO 换算
 components/commands/         9 个指令组件
 components/event_listener/   私聊裸发分享链接解析
+components/webhooks/         VoiceHub 直推的 Webhook 入口
 lib/config.py                配置解析（UMO / 群白名单 / 字体源）
 lib/contract.py              VoiceHub 接口路径与请求头
 lib/http.py                  aiohttp 会话工厂与错误描述
@@ -107,6 +143,8 @@ lib/song.py                  点歌指令状态机与站点调用
 lib/voicehub.py              绑定 / 解绑 / 目标授权 / 本周排期
 lib/push.py                  文本推送
 lib/pull.py                  拉取轮询与回执
+lib/inbound.py               入站推送的请求体校验
+lib/inbound_push.py          入站推送的授权回查与投递
 lib/targets.py               UMO ↔ LangBot 目标映射
 lib/schedule_image.py        本周排期出图
 lib/font_manager.py          中文字体下载与缓存

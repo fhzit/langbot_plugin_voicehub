@@ -34,6 +34,7 @@ from langbot_plugin.api.definition.components.command.command import Command  # 
 from langbot_plugin.api.definition.components.common.event_listener import (  # noqa: E402
     EventListener,
 )
+from langbot_plugin.api.definition.components.webhook import Webhook  # noqa: E402
 from langbot_plugin.utils.discover.engine import ComponentDiscoveryEngine  # noqa: E402
 
 failures: list[str] = []
@@ -203,7 +204,7 @@ async def _check_manifests() -> dict:
     # ---------------- 结构检查 ----------------
     print("== 组件清单与注册表 ==")
     manifests = sorted(PLUGIN_ROOT.glob("components/*/*.yaml"))
-    check(len(manifests) == 10, f"找到 10 个组件清单（实际 {len(manifests)}）")
+    check(len(manifests) == 11, f"找到 11 个组件清单（实际 {len(manifests)}）")
 
     loaded = {}
     engine = ComponentDiscoveryEngine()
@@ -215,7 +216,7 @@ async def _check_manifests() -> dict:
         py_path = raw.get("execution", {}).get("python", {}).get("path")
         attr = raw.get("execution", {}).get("python", {}).get("attr")
         label = raw.get("metadata", {}).get("label", {})
-        check(kind in {"Command", "EventListener"}, f"{path.name}: kind={kind}")
+        check(kind in {"Command", "EventListener", "Webhook"}, f"{path.name}: kind={kind}")
         check(bool(name) and bool(py_path) and bool(attr), f"{path.name}: name/path/attr 齐备")
         check(
             bool(label.get("zh_Hans")) and bool(label.get("en_US")),
@@ -228,7 +229,7 @@ async def _check_manifests() -> dict:
         component_manifest = engine.load_component_manifest(str(path))
         check(component_manifest is not None, f"{path.name}: SDK ComponentManifest 解析通过")
         cls = component_manifest.get_python_component_class()
-        base = Command if kind == "Command" else EventListener
+        base = {"Command": Command, "EventListener": EventListener, "Webhook": Webhook}[kind]
         check(issubclass(cls, base), f"{path.name}: {attr} 继承 {base.__name__}")
 
 
@@ -244,12 +245,18 @@ async def _check_manifests() -> dict:
                 comp.registered_subcommands[""].help != "",
                 f"{path.name}: 子命令带 help 文案",
             )
-        else:
+        elif kind == "EventListener":
             from langbot_plugin.api.entities import events as lb_events
 
             check(
                 lb_events.PersonNormalMessageReceived in comp.registered_handlers,
                 f"{path.name}: 监听 PersonNormalMessageReceived",
+            )
+        else:
+            # Webhook 组件不注册子命令或监听器，请求由 handle() 接收
+            check(
+                hasattr(comp, "handle") and str(comp.handle.__name__) == "handle",
+                f"{path.name}: 实现了 handle()",
             )
         loaded[path.stem] = cls
 
@@ -491,7 +498,7 @@ def test_component_manifests() -> None:
     finish()
     assert set(loaded) == {
         "bind", "pick", "reset_password", "selftest", "site",
-        "song", "status", "unbind", "weekly", "share_link",
+        "song", "status", "unbind", "weekly", "share_link", "voicehub",
     }
 
 

@@ -1,7 +1,8 @@
-"""主模块接线：配置快照、拉取通道启动与 /状态 的通道文案。
+"""主模块接线：配置快照、通知通道启动与 /状态 的通道文案。
 
-平台不支持入站推送，通知只走拉取。这里覆盖配置变化时重建服务、拉取任务
-真正起来时才报「拉取模式」，以及缺少令牌 / 间隔为 0 / 缺站点地址时的失败口径。
+通知有两条通道：LangBot 承载的 Webhook 直推（站点设为 push）与插件主动拉取
+（站点设为 pull）。这里覆盖配置变化时重建服务、拉取任务真正起来时才报「拉取
+模式」、拉取关闭时按 Webhook 直推上报，以及缺少令牌 / 缺站点地址时的口径。
 """
 
 from __future__ import annotations
@@ -47,16 +48,16 @@ def test_missing_token_reports_none():
     asyncio.run(run())
 
 
-def test_zero_interval_reports_failed():
-    """拉取间隔为 0 表示关闭通知：有令牌但通道没跑起来，状态不能报成拉取。"""
+def test_zero_interval_reports_webhook_push():
+    """拉取间隔为 0 即关闭轮询：此时通知走 Webhook 直推，不能再报「未启用」。"""
 
     async def run() -> None:
         plugin = _plugin(webhook_token="tok", pull_interval_seconds=0)
         await plugin.refresh_config()
         await plugin.start_channels()
         assert plugin._pull is None
-        assert plugin.channel_state() == "failed"
-        assert "拉取通道未启动" in plugin.channel_text()
+        assert plugin.channel_state() == "push"
+        assert plugin.channel_text() == "推送模式（VoiceHub 直推 Webhook）"
 
     asyncio.run(run())
 
@@ -78,7 +79,7 @@ def test_pull_channel_starts():
 
 
 def test_missing_site_url_reports_failed():
-    """缺站点地址时拉取任务起不来，状态报失败而不是假报拉取。"""
+    """缺站点地址时授权无从回查，直推与拉取都不该上报为已启用。"""
 
     async def run() -> None:
         plugin = _plugin(webhook_token="tok", voicehub_base_url="", pull_interval_seconds=30)
@@ -86,7 +87,7 @@ def test_missing_site_url_reports_failed():
         await plugin.start_channels()
         assert plugin._pull is not None
         assert plugin.channel_state() == "failed"
-        assert "拉取通道未启动" in plugin.channel_text()
+        assert "缺少站点地址" in plugin.channel_text()
 
     asyncio.run(run())
 

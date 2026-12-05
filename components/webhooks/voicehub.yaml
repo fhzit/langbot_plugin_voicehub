@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Webhook
+metadata:
+  name: voicehub
+  label:
+    en_US: VoiceHub push
+    zh_Hans: VoiceHub 推送接收
+  description:
+    en_US: 'Receives notifications VoiceHub pushes directly, so delivery no longer depends on polling.'
+    zh_Hans: '接收 VoiceHub 主动推送的通知；配置后无需依赖插件轮询取件。'
+spec: {}
+execution:
+  python:
+    path: voicehub.py
+    attr: VoiceHubWebhook

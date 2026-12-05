@@ -4,7 +4,7 @@ metadata:
   author: fhzit
   name: langbot_plugin_voicehub
   repository: https://github.com/fhzit/langbot_plugin_voicehub
-  version: 0.0.2
+  version: 0.0.3
   description:
     en_US: 'Push VoiceHub song-request notifications to LangBot sessions and submit songs from chat.'
     zh_Hans: '把 VoiceHub 的点歌通知、排期与本周歌单推送到 LangBot 会话，并支持在聊天里点歌。'
@@ -12,6 +12,10 @@ metadata:
     en_US: VoiceHub
     zh_Hans: VoiceHub 声动校园
   icon: assets/icon.svg
+  compatibility:
+    langbot:
+      # Webhook 组件自 LangBot 4.12 / SDK 0.7.29 起提供，低于该版本会在加载期报错
+      min: "4.12.0"
 spec:
   config:
   - name: webhook_token
@@ -79,8 +83,8 @@ spec:
       en_US: 'Pull interval in seconds (0 = off)'
       zh_Hans: '拉取间隔（秒，0=关闭）'
     description:
-      en_US: 'Notifications are pulled by the plugin because the platform has no inbound webhook. 15-60s recommended; 0 disables notifications.'
-      zh_Hans: '平台不支持入站推送，通知由插件主动向 VoiceHub 取件；建议 15-60 秒，填 0 表示不接收通知。'
+      en_US: 'Fallback polling when VoiceHub cannot reach LangBot. Set 0 when using the Webhook push channel so only direct pushes deliver.'
+      zh_Hans: 'VoiceHub 访问不到 LangBot 时的兜底轮询；已用 Webhook 直推就填 0，避免无谓轮询。'
     required: false
     default: 30
   - name: group_umos
@@ -186,6 +190,10 @@ spec:
       zh_Hans: '每行「字重=URL」，字重写 regular 或 bold，可写多行做回退。内置顺序为中国大陆优先，一般无需填写。'
     required: false
     default: ''
+  permissions:
+    capabilities:
+    - bot.read
+    - bot.message.send
   components:
     Command:
       fromDirs:
@@ -193,6 +201,9 @@ spec:
     EventListener:
       fromDirs:
       - path: components/event_listener/
+    Webhook:
+      fromDirs:
+      - path: components/webhooks/
 execution:
   python:
     path: main.py

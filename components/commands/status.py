@@ -32,16 +32,20 @@ class Status(Command):
             bot_uuid = str(getattr(session, "bot_uuid", "") or "") or await context.get_bot_uuid()
             message_type = "群聊" if plugin.is_group(session) else "私聊"
 
-            yield CommandReturn(
-                text=(
-                    "VoiceHub 推送状态：\n"
-                    f"- 平台：{adapter or '未知'}\n"
-                    f"- 类型：{message_type}\n"
-                    f"- 会话 ID：{session_id}\n"
-                    f"- 机器人：{bot_uuid or '未知'}\n"
-                    f"- 服务：{channel_text(plugin)}"
-                )
-            )
+            lines = [
+                "VoiceHub 推送状态：",
+                f"- 平台：{adapter or '未知'}",
+                f"- 类型：{message_type}",
+                f"- 会话 ID：{session_id}",
+                f"- 机器人：{bot_uuid or '未知'}",
+                f"- 服务：{channel_text(plugin)}",
+            ]
+            # 有安装绑定时给出 Webhook 相对路径，管理员据此填 VoiceHub 的推送地址
+            path_reader = getattr(plugin, "webhook_path", None)
+            webhook_path = str(path_reader() or "") if callable(path_reader) else ""
+            if webhook_path:
+                lines.append(f"- Webhook 路径：{webhook_path}")
+            yield CommandReturn(text="\n".join(lines))
 
 
 def channel_text(plugin: object) -> str:
